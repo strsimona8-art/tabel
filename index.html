@@ -1,0 +1,81 @@
+<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Кадры ПГУ: табель</title>
+<style>
+*{box-sizing:border-box}body{font:14px 'Segoe UI',system-ui,sans-serif;margin:0;padding:24px;background:#eef6fd;color:#14324a}
+header{background:linear-gradient(120deg,#1e78c8,#5bb8f0);color:#fff;padding:18px 24px;border-radius:16px}
+header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.9}
+.card,fieldset{background:#fff;border:1px solid #d3e8f8;border-radius:14px;padding:16px;margin:16px 0 0;box-shadow:0 4px 14px #1e78c814}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:12px}
+th{background:#dbeefc;color:#155a94}td,th{border:1px solid #d3e8f8;padding:5px 4px;text-align:center}
+td:first-child{text-align:left;white-space:nowrap;font-weight:600}
+.В{background:#f2f7fb;color:#8aa3b8}.ОТ,.Б,.К,.ДО,.ПР{background:#bfe3fb}.С{background:#8fd0f7}
+legend{font-weight:600;color:#1e78c8;padding:0 6px}
+input,select{font:inherit;padding:7px 10px;margin:4px 6px 4px 0;border:1px solid #b9d9f1;border-radius:8px;background:#f8fcff;color:inherit;max-width:100%}
+input:focus,select:focus{outline:2px solid #5bb8f0}
+button,a.btn{font:inherit;background:#1e78c8;color:#fff;border:0;border-radius:8px;padding:8px 18px;cursor:pointer;text-decoration:none;display:inline-block}
+button:hover,a.btn:hover{background:#155a94}</style>
+<header><h1>Табель учёта рабочего времени</h1><p>Управление кадров ПГУ · демоверсия, данные хранятся только в этом браузере</p></header>
+<div class=card>Подразделение <select id=dep></select> Месяц <input type=month id=period value=2027-01> <button id=csv>Скачать CSV</button> <button id=reset>Сбросить демо</button></div>
+<div class="card scroll"><table id=tab></table></div>
+<fieldset><legend>Новый сотрудник</legend>Таб. № <input id=num> ФИО <input id=name> <button id=addE>Добавить</button></fieldset>
+<fieldset><legend>Назначение на должность</legend><select id=emp></select> <select id=unit></select> Ставка <input id=rate value=1 size=4> с <input type=date id=af> по (не включая) <input type=date id=at> <button id=addA>Добавить</button></fieldset>
+<fieldset><legend>Отклонение</legend><select id=who></select> <select id=code><option>ОТ<option>Б<option>К<option>ДО<option>ПР<option>С</select> с <input type=date id=df> по <input type=date id=dt> сверхурочно, часов <input id=hours value=0 size=3> <button id=addD>Добавить</button></fieldset>
+<fieldset><legend>Удалить отклонение</legend><select id=devs></select> <button id=delD>Удалить</button></fieldset>
+<script>
+const KEY='kadry-pgu-v2', $=id=>document.getElementById(id);
+const DEPS=["Кафедра программного обеспечения вычислительной техники", "Служба охраны", "Кафедра информационных технологий", "Кафедра интегрированных компьютерных технологий и систем", "Кафедра индустриальных технологий и машиноведения", "Кафедра электроэнергетики и электротехники", "Кафедра высшей и прикладной математики и информатики", "Кафедра фундаментальной физики, электроники и систем связи"], HOL=['2027-01-01'];
+const SCH=[{p:'1111100',a:'2026-01-05',s:510,w:480,h:1},{p:'1000',a:'2026-12-30',s:480,w:1440,h:0}];
+const UNITS=[{d:0,n:'Преподаватель',s:0,l:2000},{d:0,n:'Лаборант',s:0,l:1000},{d:1,n:'Сторож',s:1,l:4000},...[2,3,4,5,6,7].map(d=>({d,n:'Преподаватель',s:0,l:2000}))];
+const demo=()=>({emp:[{num:'001',name:'Иванов И. И.'},{num:'002',name:'Петрова А. С.'},{num:'003',name:'Сидоров П. П.'},...[4,5,6,7,8,9].map(n=>({num:'00'+n,name:'Сотрудник '+n}))],
+ as:[0,1,2,3,4,5,6,7,8].map(i=>({e:i,u:i,r:i==1?500:1000,f:'2026-09-01',t:''})),
+ dev:[{a:0,c:'ОТ',f:'2027-01-11',t:'2027-01-15',m:0},{a:1,c:'С',f:'2027-01-20',t:'2027-01-20',m:120}]});
+let db; try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){} db=db||demo();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+const DAY=864e5, iso=t=>new Date(t).toISOString().slice(0,10), end=a=>a.t||'9999-12-31';
+const inside=(a,d)=>a.f<=d&&d<end(a);
+function shift(t,s){const n=s.p.length,i=((Math.round((t-Date.parse(s.a))/DAY)%n)+n)%n;
+ if(s.p[i]!='1'||(s.h&&HOL.includes(iso(t))))return[0,0,0,0];
+ const a=s.s,b=a+s.w,cut=(x,y)=>Math.max(0,Math.min(b,y)-Math.max(a,x));
+ return[cut(0,1440),cut(1440,2880),cut(0,360)+cut(1320,1440),cut(1440,1800)+cut(2760,2880)]}
+function timesheet(){const dep=+$('dep').value,[y,m]=$('period').value.split('-').map(Number);
+ const days=Array.from({length:new Date(Date.UTC(y,m,0)).getUTCDate()},(_,i)=>Date.UTC(y,m-1,i+1));
+ const rows=db.as.map((a,id)=>({a,id})).filter(x=>UNITS[x.a.u].d==dep).map(({a,id})=>{
+  let total=0,night=0,worked=0;const s=SCH[UNITS[a.u].s];
+  const cells=days.map(t=>{const d=iso(t);if(!inside(a,d))return['',0];
+   const w=shift(t,s);let min=w[0],nm=w[2];
+   if(inside(a,iso(t-DAY))){const p=shift(t-DAY,s);min+=p[1];nm+=p[3]}
+   const v=db.dev.find(x=>x.a==id&&x.f<=d&&d<=x.t);let code=min?'Я':'В';
+   if(v&&v.c=='С'){code='С';min+=v.m}else if(v){code=v.c;min=0;nm=0}
+   total+=min;night+=nm;worked+=min?1:0;return[code,min]});
+  return{e:db.emp[a.e],u:UNITS[a.u],a,cells,total,night,worked}}).filter(r=>r.cells.some(c=>c[0]));
+ return{days,rows}}
+const opts=(id,list)=>{const v=$(id).value;$(id).innerHTML=list.map((t,i)=>`<option value=${i}>${esc(t)}</option>`).join('');if(v&&v<list.length)$(id).value=v};
+function render(){opts('emp',db.emp.map(e=>e.name));opts('unit',UNITS.map(u=>DEPS[u.d]+' / '+u.n));
+ opts('who',db.as.map(a=>db.emp[a.e].name+', '+UNITS[a.u].n+' с '+a.f));
+ opts('devs',db.dev.map(v=>db.emp[db.as[v.a].e].name+': '+v.c+' '+v.f+' – '+v.t));
+ if(!$('period').value)return;const{days,rows}=timesheet();
+ $('tab').innerHTML='<tr><th>Сотрудник'+days.map((_,i)=>`<th>${i+1}`).join('')+'<th>Дней<th>Часов<th>Ночных'+
+  rows.map(r=>`<tr><td>${esc(r.e.name)}<br>${r.u.n}, ${r.a.r/1000}`+r.cells.map(([c,m])=>`<td class="${c}">${c}<br>${m?m/60:''}`).join('')+`<td>${r.worked}<td>${r.total/60}<td>${r.night/60}`).join('')}
+const need=(ok,msg)=>{if(!ok)throw Error(msg)};
+const action=(id,fn)=>$(id).onclick=()=>{try{fn();save();render()}catch(e){alert(e.message)}};
+action('addE',()=>{const num=$('num').value.trim(),name=$('name').value.trim();need(num&&name,'Заполните номер и ФИО');
+ need(!db.emp.some(e=>e.num==num),'Такой табельный номер уже есть');db.emp.push({num,name})});
+action('addA',()=>{const a={e:+$('emp').value,u:+$('unit').value,r:Math.round(+$('rate').value.replace(',','.')*1000),f:$('af').value,t:$('at').value};
+ need(a.r>0&&a.f&&a.f<end(a),'Проверьте ставку и даты');
+ const other=db.as.filter(x=>x.u==a.u&&x.f<end(a)&&end(x)>a.f);
+ for(const d of [a.f,...other.map(x=>x.f).filter(f=>f>a.f)])
+  need(other.filter(x=>inside(x,d)).reduce((s,x)=>s+x.r,a.r)<=UNITS[a.u].l,'Нет свободных ставок на '+d);
+ db.as.push(a)});
+action('addD',()=>{const v={a:+$('who').value,c:$('code').value,f:$('df').value,t:$('dt').value,m:0};
+ need(v.f&&v.t&&v.f<=v.t,'Проверьте даты');
+ if(v.c=='С'){v.m=Math.round(+$('hours').value.replace(',','.')*60);need(v.m>=0&&v.m<=720,'Часы: от 0 до 12')}
+ need(!db.dev.some(x=>x.a==v.a&&x.f<=v.t&&x.t>=v.f),'Отклонения пересекаются');db.dev.push(v)});
+action('delD',()=>{need(db.dev.length,'Нечего удалять');db.dev.splice(+$('devs').value,1)});
+action('reset',()=>{if(confirm('Удалить введённые данные?'))db=demo()});
+$('csv').onclick=()=>{const{days,rows}=timesheet(),safe=s=>/^[=+\-@]/.test(s)?"'"+s:s;
+ const data=[['Таб. №','ФИО','Должность','Ставка',...days.map((_,i)=>i+1),'Дней','Часов','Ночных'],
+  ...rows.map(r=>[safe(r.e.num),safe(r.e.name),r.u.n,r.a.r/1000,...r.cells.map(([c,m])=>m?c+' '+m/60:c),r.worked,r.total/60,r.night/60])];
+ const text=data.map(l=>l.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv'}));link.download='tabel.csv';link.click()};
+opts('dep',DEPS);$('dep').onchange=$('period').onchange=render;render();
+</script></html>
